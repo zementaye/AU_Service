@@ -1,6 +1,9 @@
 function escapeCell(value) {
-  const str = value === null || value === undefined ? "" : String(value);
-  if (/[",\n]/.test(str)) {
+  let str = value === null || value === undefined ? "" : String(value);
+  // A cell starting with = + - @ is run as a formula by Excel/Sheets. Request
+  // titles are user-typed, so prefix them with an apostrophe to keep them text.
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(str)) str = `'${str}`;
+  if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;

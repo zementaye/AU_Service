@@ -31,7 +31,7 @@ export default function ForgotPasswordPage() {
           <span className="eyebrow">Account recovery</span>
           <h1>Forgot your password?</h1>
           <p className="page-sub">
-            Enter the email on your account and we'll send a link to reset it.
+            Enter the email on your account to request a reset. If you don't get a link, ask your Super Admin to reset your password.
           </p>
 
           {error && <div className="error-banner" role="alert">{error}</div>}

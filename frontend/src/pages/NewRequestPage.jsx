@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import AttachmentField from "../components/AttachmentField";
+import { useAuth } from "../context/AuthContext";
 
 const PRIORITIES = ["Low", "Normal", "High", "Urgent"];
 
 export default function NewRequestPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [departments, setDepartments] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loadingMeta, setLoadingMeta] = useState(true);
@@ -28,7 +30,8 @@ export default function NewRequestPage() {
     (async () => {
       try {
         const [depts, cats] = await Promise.all([api.departments(), api.categories()]);
-        setDepartments(depts.filter((d) => d.active !== false));
+        // Requests go to ANOTHER department, and deactivated ones aren't accepting any.
+        setDepartments(depts.filter((d) => d.active !== false && d.id !== user?.department_id));
         setCategories(cats);
         setForm((f) => ({ ...f, category: cats[0] || "" }));
       } catch (err) {
@@ -98,6 +101,7 @@ export default function NewRequestPage() {
             id="title"
             className="input"
             placeholder="Short summary of what you need"
+            maxLength={200}
             value={form.title}
             onChange={(e) => update("title", e.target.value)}
           />
@@ -143,6 +147,7 @@ export default function NewRequestPage() {
             id="description"
             className="textarea"
             placeholder="Describe what you need and any relevant context"
+            maxLength={10000}
             value={form.description}
             onChange={(e) => update("description", e.target.value)}
           />

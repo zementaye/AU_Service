@@ -26,8 +26,6 @@ async function request(path, { method = "GET", body, auth = true } = {}) {
     throw new Error("Can't reach the server. Check your connection and try again.");
   }
 
-  if (res.status === 401 && onUnauthorized) onUnauthorized();
-
   if (res.status === 204) return null;
 
   let data = null;
@@ -36,6 +34,10 @@ async function request(path, { method = "GET", body, auth = true } = {}) {
   } catch {
     // no body
   }
+
+  // Only a 401 the server marks TOKEN_INVALID means "your session is gone".
+  // Other 401s (wrong password on login, etc.) must not sign anyone out.
+  if (res.status === 401 && auth && data?.code === "TOKEN_INVALID" && onUnauthorized) onUnauthorized();
 
   if (!res.ok) {
     throw new Error((data && data.error) || `Request failed (${res.status})`);
@@ -56,6 +58,8 @@ export const api = {
 
   departments: () => request("/api/departments"),
   categories: () => request("/api/categories"),
+  resetUserPassword: (id, temporaryPassword) =>
+    request(`/api/users/${id}/reset-password`, { method: "POST", body: { temporaryPassword } }),
   deptStaff: (deptId, role) =>
     request(`/api/departments/${deptId}/staff${role ? `?role=${encodeURIComponent(role)}` : ""}`),
 

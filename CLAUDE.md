@@ -11,18 +11,17 @@ how to make changes consistently. Read this before editing frontend code.
   - `src/context/AuthContext.jsx` — auth/user state
   - `src/lib/` — api client, permissions, statuses, csv helpers
   - `src/styles/global.css` — the ONLY stylesheet; no CSS modules, no styled-components
-  - `public/_redirects` — SPA fallback rule for Render's static host
-    (`/* /index.html 200`). Without this, any deep link or refresh on a
-    client-side route (`/login`, `/reports`, etc.) 404s, because the static
-    host looks for a literal file at that path before React Router ever
-    loads. Vite copies everything in `public/` to the build output root
-    verbatim, so this ships automatically — don't remove it, and if a new
-    static host is ever used instead of Render, port this rule to
-    whatever format that host expects.
+  - `vercel.json` — SPA fallback rewrite (`/(.*)` → `/index.html`) plus
+    basic security headers. Without the rewrite, any deep link or refresh on
+    a client-side route (`/login`, `/reports`, etc.) 404s, because the host
+    looks for a literal file at that path before React Router ever loads.
+    Don't remove it, and if a different static host is ever used, port this
+    rule to whatever format that host expects.
 - `backend/` — Node server (`server.js`), `schema.sql`, `seed.js`,
-  `render.yaml` (backend API service config — no frontend service is
-  defined in the repo; the static site was provisioned manually in the
-  Render dashboard)
+  `api/index.js` (Vercel entry: re-exports the Express app) and
+  `vercel.json` (rewrite everything to that function, region, daily cron).
+  Frontend and backend are two separate Vercel projects on the same repo
+  (Root Directory `frontend` / `backend`); Postgres is Neon.
 
 ## Design system (styles/global.css)
 
@@ -87,6 +86,43 @@ how to make changes consistently. Read this before editing frontend code.
    `AdminRoute`, and should reuse `.login-wrap` / `.login-art` /
    `.login-card` from `LoginPage.jsx` for a consistent look rather than
    inventing new page chrome.
+
+10. **Identity comes from the database, never the token.** `requireAuth`
+    (`backend/auth.js`) reloads role/department/active on every request.
+    A 401 with `code: "TOKEN_INVALID"` is the ONLY thing that signs the user
+    out (`lib/api.js`). Wrong-password errors must never use that code and
+    must not be a bare 401 on an authenticated route (use 400).
+11. **Request access goes through `canView()` in `server.js`.** Any new route
+    that returns or modifies a request by id must call it and answer 404 (not
+    403) when it fails. Drafts are private to the author and Super Admin.
+12. **User-supplied URLs are never rendered as links unchecked.** Validate with
+    `attachmentProblem()` on the server and `attachmentKind()`
+    (`frontend/src/lib/attachments.js`) in the UI. `javascript:` / `data:text/html`
+    links are how a request becomes an attack on whoever opens it.
+13. **List endpoints return summaries.** `GET /api/requests` omits
+    `attachment_url` (base64, up to ~5 MB each) and returns `has_attachment`;
+    only the detail endpoint returns the file. The API caps `limit` at 100,
+    so anything that needs "all rows" (CSV export) must loop over pages.
+14. **One rate limiter per sensitive route**, successful attempts not counted,
+    counters in Postgres (not memory), and `trust proxy` stays set — otherwise
+    every user shares one IP bucket.
+15. **"Today"/"overdue" use `TODAY_SQL`** (`APP_TIMEZONE`, default
+    Africa/Addis_Ababa), never `current_date` or the server's UTC clock.
+16. **Validate input before it reaches Postgres.** Enum values, UUIDs, dates
+    and text lengths are checked up front so bad input is a 400, not a 500.
+17. Spreadsheet exports must go through `downloadCsv` (it neutralizes cells
+    starting with `= + - @`).
+
+18. **Serverless rules (Vercel).** The backend runs as short-lived
+    functions: no `setInterval`/background timers (use the cron route in
+    `vercel.json`), no in-memory state that must be shared (rate limits live in
+    Postgres via `rateLimitStore.js`), keep the DB pool tiny and use Neon's
+    pooled connection string, and remember Vercel rejects request bodies over
+    4.5 MB (attachments are capped at 3 MB for that reason). `server.js` must
+    keep exporting the app and only `listen()` when run directly.
+19. `VITE_API_URL` is baked in at build time. After changing it (or the
+    backend's URL), redeploy the frontend. The backend's `CORS_ORIGIN` must
+    list the frontend's exact origin.
 
 ## How this repo gets updated in this workflow
 

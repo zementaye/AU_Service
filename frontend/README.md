@@ -20,7 +20,7 @@ attachments (currently just a URL field).
 npm install
 cp .env.example .env
 # edit .env and point VITE_API_URL at your backend, e.g.:
-# VITE_API_URL=https://au-service-request-api.onrender.com
+# VITE_API_URL=https://au-service-api.vercel.app
 npm run dev
 ```
 

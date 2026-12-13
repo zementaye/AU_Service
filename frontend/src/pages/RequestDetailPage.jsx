@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import StatusBadge from "../components/StatusBadge";
 import { StatusRail } from "../components/StatusRail";
 import Modal from "../components/Modal";
+import { attachmentKind } from "../lib/attachments";
 import { getRequestActions, ADMIN, HANDLER } from "../lib/permissions";
 
 function formatDateTime(d) {
@@ -173,7 +174,7 @@ export default function RequestDetailPage() {
             </p>
             {request.attachment_url && (
               <div style={{ marginTop: 14 }}>
-                {request.attachment_url.startsWith("data:image/") ? (
+                {attachmentKind(request.attachment_url) === "image" ? (
                   <a href={request.attachment_url} download={request.attachment_name || "attachment"}>
                     <img
                       src={request.attachment_url}
@@ -187,18 +188,25 @@ export default function RequestDetailPage() {
                       }}
                     />
                   </a>
-                ) : (
+                ) : attachmentKind(request.attachment_url) === "file" ? (
                   <a
                     href={request.attachment_url}
-                    target={request.attachment_url.startsWith("data:") ? undefined : "_blank"}
-                    download={request.attachment_url.startsWith("data:") ? (request.attachment_name || "attachment") : undefined}
-                    rel="noreferrer"
+                    download={request.attachment_name || "attachment"}
                     style={{ color: "var(--forest)", fontWeight: 600, fontSize: 13.5, textDecoration: "underline" }}
                   >
-                    {request.attachment_url.startsWith("data:")
-                      ? `Download attachment${request.attachment_name ? ` (${request.attachment_name})` : ""} ↓`
-                      : "View attachment ↗"}
+                    {`Download attachment${request.attachment_name ? ` (${request.attachment_name})` : ""} ↓`}
                   </a>
+                ) : attachmentKind(request.attachment_url) === "link" ? (
+                  <a
+                    href={request.attachment_url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    style={{ color: "var(--forest)", fontWeight: 600, fontSize: 13.5, textDecoration: "underline" }}
+                  >
+                    View attachment ↗
+                  </a>
+                ) : (
+                  <span className="hint">This attachment can't be opened because its link isn't a safe web address.</span>
                 )}
               </div>
             )}
@@ -274,6 +282,7 @@ export default function RequestDetailPage() {
               <input
                 className="input"
                 placeholder="Add a comment…"
+                maxLength={5000}
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
               />
@@ -427,6 +436,7 @@ export default function RequestDetailPage() {
             <textarea
               id="reason"
               className="textarea"
+              maxLength={2000}
               placeholder="Explain why this request is being rejected"
               value={modalInput}
               onChange={(e) => setModalInput(e.target.value)}
@@ -455,6 +465,7 @@ export default function RequestDetailPage() {
             <textarea
               id="notes"
               className="textarea"
+              maxLength={2000}
               placeholder="Describe how this request was resolved"
               value={modalInput}
               onChange={(e) => setModalInput(e.target.value)}
@@ -482,6 +493,7 @@ export default function RequestDetailPage() {
             <textarea
               id="reopenReason"
               className="textarea"
+              maxLength={2000}
               placeholder="Explain what still needs to be addressed"
               value={modalInput}
               onChange={(e) => setModalInput(e.target.value)}

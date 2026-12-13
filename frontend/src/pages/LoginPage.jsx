@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth, SESSION_EXPIRED_KEY } from "../context/AuthContext";
 import LoginArtPanel from "../components/LoginArtPanel";
 
 export default function LoginPage() {
@@ -12,6 +12,11 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sessionEnded] = useState(() => {
+    const flag = sessionStorage.getItem(SESSION_EXPIRED_KEY) === "1";
+    sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+    return flag;
+  });
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -37,6 +42,9 @@ export default function LoginPage() {
           <h1>Welcome back</h1>
           <p className="page-sub">Enter your credentials to access your department's requests.</p>
 
+          {sessionEnded && !error && (
+            <div className="error-banner" role="alert">Your session ended. Please sign in again.</div>
+          )}
           {error && <div className="error-banner" role="alert">{error}</div>}
 
           <div className="field">

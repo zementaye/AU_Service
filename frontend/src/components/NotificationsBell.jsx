@@ -33,8 +33,17 @@ export default function NotificationsBell() {
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (!document.hidden) load(); // skip polling while the tab is in the background
+    }, 30000);
+    const onVisible = () => {
+      if (!document.hidden) load(); // catch up as soon as the user comes back
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   useEffect(() => {

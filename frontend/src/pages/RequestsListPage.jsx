@@ -9,6 +9,8 @@ import { downloadCsv } from "../lib/csv";
 const STATUS_OPTIONS = ["Draft", "Submitted", "Under Review", "Assigned", "Completed", "Closed", "Rejected"];
 const PRIORITY_RANK = { Urgent: 0, High: 1, Normal: 2, Low: 3 };
 const PAGE_SIZE = 50;
+const EXPORT_PAGE_SIZE = 100; // the API caps each call at 100 rows
+const EXPORT_MAX_ROWS = 5000;
 
 const SORT_OPTIONS = [
   { key: "newest", label: "Newest first" },
@@ -121,7 +123,11 @@ export default function RequestsListPage() {
   }, [requests, isNeedsAction, user, sortKey]);
 
   function handleCardUpdated(updated) {
-    setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    // Action responses carry the full request (attachment file, comments,
+    // history). The list only needs the summary fields, so drop the rest.
+    const { attachment_url, comments, statusHistory, ...summary } = updated;
+    const slim = { ...summary, has_attachment: Boolean(attachment_url) };
+    setRequests((prev) => prev.map((r) => (r.id === slim.id ? slim : r)));
   }
 
   const [exporting, setExporting] = useState(false);
@@ -131,14 +137,20 @@ export default function RequestsListPage() {
     setError("");
     try {
       // Export should cover everything matching the current filters, not
-      // just the page(s) loaded on screen — fetch up to 2000 rows fresh.
-      const { requests: allRows } = await api.listRequests({
-        scope: fetchScope,
-        status: fetchStatus,
-        search: search || undefined,
-        limit: 2000,
-        offset: 0,
-      });
+      // just the page(s) loaded on screen. The API serves at most 100 rows per
+      // call, so walk the pages until there are no more (capped for safety).
+      const allRows = [];
+      for (let offset = 0; offset < EXPORT_MAX_ROWS; offset += EXPORT_PAGE_SIZE) {
+        const { requests: rows, hasMore: more } = await api.listRequests({
+          scope: fetchScope,
+          status: fetchStatus,
+          search: search || undefined,
+          limit: EXPORT_PAGE_SIZE,
+          offset,
+        });
+        allRows.push(...rows);
+        if (!more) break;
+      }
       const filtered = isNeedsAction
         ? allRows.filter((r) => hasAnyAction(getRequestActions(r, user)))
         : allRows;

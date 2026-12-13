@@ -4,6 +4,7 @@ import { api, setAuthToken, setUnauthorizedHandler } from "../lib/api";
 const AuthContext = createContext(null);
 
 const STORAGE_KEY = "au_service_auth";
+export const SESSION_EXPIRED_KEY = "au_session_expired";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -18,7 +19,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => logout());
+    setUnauthorizedHandler(() => {
+      // Remember why, so the login page can say "your session ended".
+      sessionStorage.setItem(SESSION_EXPIRED_KEY, "1");
+      logout();
+    });
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) {
       try {
@@ -26,6 +31,17 @@ export function AuthProvider({ children }) {
         setAuthToken(parsed.token);
         setToken(parsed.token);
         setUser(parsed.user);
+        // The stored user can be stale (role changed, account deactivated).
+        // Re-read it from the server; a TOKEN_INVALID response logs us out.
+        api
+          .me()
+          .then((fresh) => {
+            setUser(fresh);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ token: parsed.token, user: fresh }));
+          })
+          .catch(() => {
+            // network error: keep the cached user rather than signing out
+          });
       } catch {
         localStorage.removeItem(STORAGE_KEY);
       }

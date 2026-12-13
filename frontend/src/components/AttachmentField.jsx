@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 
-const MAX_BYTES = 4 * 1024 * 1024; // 4MB — keeps the request row reasonable in Postgres
+const MAX_BYTES = 3 * 1024 * 1024; // 3MB — Vercel rejects request bodies over 4.5MB, and base64 adds ~33%
 
 function readAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -27,7 +27,7 @@ export default function AttachmentField({ value, fileName, onChange }) {
     if (!file) return;
     setError("");
     if (file.size > MAX_BYTES) {
-      setError(`"${file.name}" is too large — attachments are limited to 4MB.`);
+      setError(`"${file.name}" is too large — attachments are limited to 3MB.`);
       e.target.value = "";
       return;
     }
@@ -86,7 +86,7 @@ export default function AttachmentField({ value, fileName, onChange }) {
         ) : (
           <>
             <input ref={inputRef} type="file" className="input" onChange={handleFile} disabled={busy} />
-            <span className="hint">{busy ? "Reading file…" : "Up to 4MB. Stored with the request."}</span>
+            <span className="hint">{busy ? "Reading file…" : "Up to 3MB. Stored with the request."}</span>
           </>
         )
       ) : (
@@ -94,7 +94,12 @@ export default function AttachmentField({ value, fileName, onChange }) {
           className="input"
           placeholder="https://…"
           value={fileName ? "" : value}
-          onChange={(e) => onChange(e.target.value, "")}
+          onChange={(e) => {
+            const next = e.target.value;
+            onChange(next, "");
+            // Only web links are accepted (the server rejects anything else).
+            setError(next && !/^https?:\/\//i.test(next.trim()) ? "Links must start with http:// or https://" : "");
+          }}
         />
       )}
 

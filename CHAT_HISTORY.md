@@ -452,3 +452,113 @@ migrate, seed, dev servers) still needs doing on the user's machine.
 **Still queued:** real email provider for forgot-password / status emails,
 attachment storage migration (S3/R2 — needs a provider decision), a
 higher-resolution `au-emblem.png` (needs a source image from the user).
+
+## Session: audit + security/reliability fixes
+
+Starting point: the nested copy of the zip (newer backend: self-ping, 12 extra
+departments) with the pink "DEPLOY TEST" banner removed from `App.jsx`; the
+older outer copy was dropped so the repo has one source of truth. Backend was
+touched because every fix below required an API change (CLAUDE.md rule 6).
+Verified with a 64-check integration suite against a real Postgres 16 (fresh
+schema + seed) and a clean `vite build`.
+
+**Fixed (backend):**
+- One shared rate-limiter + no `trust proxy` meant ten logins from anyone locked
+  the whole org out. Now `trust proxy = 1` and a separate limiter per route
+  (login / forgot / reset / change-password); successful attempts don't count.
+- `GET /api/requests/:id` and `POST …/comments` had no authorization (any user
+  could read any request, drafts included). Added `canView()`; 404 when denied.
+- Attachment URL validation (`attachmentProblem`): http(s) links or base64
+  uploads of allow-listed MIME types only — closes the `javascript:` stored XSS.
+- Wrong current password now returns 400 instead of 401 (it was logging users
+  out). 401s carry `code: "TOKEN_INVALID"` only for genuinely bad sessions.
+- `requireAuth` now loads role/department/active from the DB each request, so
+  deactivation/demotion is immediate. Login no longer returns reset-token columns.
+- `pool.on("error")` so an idle-connection drop can't crash the process.
+- List endpoint omits `attachment_url` (returns `has_attachment`); stable
+  `ORDER BY created_at DESC, id DESC`; LIKE wildcards escaped in search.
+- `/accept` validates the handler (UUID, active, role Handler, receiving dept).
+- Create-request: target dept must exist/be active/differ from own dept,
+  category must exist, text length limits, strict due-date check.
+- Bad `status` / report dates return 400 instead of 500.
+- Average resolution time uses real elapsed days (was truncated to whole days).
+- "Today"/overdue use `APP_TIMEZONE` (default Africa/Addis_Ababa), not UTC.
+- Staff-by-department endpoint restricted to Focal Points (own dept) / Admins.
+- New: `POST /api/users/:id/reset-password` (admin) — stopgap while no email
+  provider exists. User create normalizes email, requires 8+ char password;
+  case-insensitive unique email index (best-effort migration).
+- CORS rejection is 403; baseline security headers; escalation hoists admin query.
+- `backend/README.md` was a copy of the frontend README — replaced with real docs.
+
+**Fixed (frontend):**
+- Only `TOKEN_INVALID` 401s sign the user out; login page says "Your session
+  ended" when that happens. Stored user is refreshed from `/api/me` on load.
+- Login now returns you to the page you were heading to (route guards pass `from`).
+- CSV export walks all pages (was silently capped at 100 rows); formula-injection
+  guard in `csv.js`.
+- Detail page renders attachments via `attachmentKind()` (never an unchecked href).
+- New-request form hides your own department; length caps; link-mode validation.
+- Admin → Users: "Reset" password button (modal).
+- Notifications stop polling while the tab is hidden.
+- "Forgot password" copy no longer promises an email that isn't sent.
+
+**Not done / still queued:**
+- Real email provider (reset + status notifications) — needs a provider choice.
+- Edit/delete/withdraw drafts, reassign handler, handler "return to focal".
+- Attachment storage in object storage (S3/R2) instead of base64 in Postgres.
+- Server-side "Needs my action" filter (currently filters loaded pages only).
+- Invalidate existing tokens when a password changes (needs a token-version column).
+- Automated tests / CI (the integration suite used here was throwaway).
+
+## Session: move from Render to Vercel (+ Neon)
+
+Decision: drop Render. Two Vercel projects on this repo — API (Root Directory
+`backend`, name `au-service-api`) and UI (Root Directory `frontend`, name
+`au-service`) — and keep using the existing Neon project `au-service-request`
+(eu-central-1, 13 users / 12 departments / 1 request at the time of the move;
+use the pooled `-pooler` host for `DATABASE_URL`).
+
+**Backend changes (required because serverless can't run timers or share memory):**
+- `server.js` now exports the Express app and only `listen()`s when run
+  directly (`require.main === module`); new `api/index.js` re-exports it and
+  `vercel.json` rewrites every path to it (region `fra1`, 30 s max, daily cron).
+- Migrations/optional seed moved into a lazy `ensureReady()` that runs once per
+  instance before the first real request (`/health` does not need the DB).
+- Escalation: the 15-minute `setInterval` stays for `npm start`, but on Vercel
+  it is `GET /api/cron/escalate` (daily 05:00 UTC; Hobby allows one run/day,
+  which suffices since "overdue" is by date). Guarded by `CRON_SECRET`
+  (constant-time compare). It also purges expired rate-limit rows.
+- Rate limiting: counters moved from process memory to Postgres
+  (`rate_limits` table, `rateLimitStore.js`) — in-memory counters reset on every
+  serverless instance and would have silently disabled brute-force protection.
+- `db.js`: pool max 3 / 10 s idle on Vercel, 10 s connect timeout.
+- Attachment cap lowered 4 MB → 3 MB (Vercel rejects bodies over 4.5 MB; base64
+  adds ~33%); server `MAX_ATTACHMENT_CHARS` 4.3 M, JSON body limit 5 MB.
+- Removed `render.yaml` and the Render self-ping.
+
+**Frontend changes:** `vercel.json` (SPA rewrite + security headers, replaces
+`public/_redirects`), attachment limit/copy 3 MB.
+
+**Tested** (real Postgres 16, Express imported as a plain handler like Vercel
+does, two separate server processes): cold start on an empty DB, lazy
+migrate+seed, limits shared between instances, successful logins not counted,
+per-IP buckets, cron auth + escalation + purge, attachment cap. 21/21 pass.
+`vite build` passes.
+
+**Blocked / pending:** Vercel's API could not link the GitHub repo ("add a Login
+Connection to your GitHub account first") — must be added by the account owner
+at Vercel → Account Settings → Authentication. After that: create both
+projects, set env vars (backend: DATABASE_URL, PGSSL=true, JWT_SECRET,
+CRON_SECRET, CORS_ORIGIN, FRONTEND_URL; frontend: VITE_API_URL), deploy.
+
+**Heads-up on lost work:** the draft edit/delete/withdraw backend from the
+previous step was written and tested in a sandbox that reset before it was
+zipped, so it is NOT in this delivery. Still queued: redo it and build its UI.
+Still queued from before: email provider, object-storage attachments, handler
+reassign, server-side "Needs my action", token invalidation on password change.
+
+## Session: merge Vercel move with dark mode
+
+The Vercel zip had been built from the old nested copy and lacked the dark mode
+and accessibility pass (722c72f). Merged the two three-way and removed the
+duplicate `AU_Service-main/` folder. Work from this repo, not older zips.

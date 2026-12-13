@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import Modal from "../components/Modal";
 
 const ROLES = ["Staff", "Focal Point", "Handler", "Super Admin"];
 const DEPT_TYPES = ["Administrative", "Programmatic", "Technical"];
@@ -113,6 +114,37 @@ function UsersPanel() {
   const [savingId, setSavingId] = useState(null);
   const { user: currentUser } = useAuth();
 
+  // Reset password: until an email provider exists, this is how a locked-out
+  // user gets back in — the admin sets a temporary password and shares it.
+  const [resetFor, setResetFor] = useState(null);
+  const [resetPw, setResetPw] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState("");
+
+  function closeReset() {
+    setResetFor(null);
+    setResetPw("");
+    setResetError("");
+  }
+
+  async function handleReset() {
+    if (resetPw.length < 8) {
+      setResetError("Temporary password must be at least 8 characters.");
+      return;
+    }
+    setResetBusy(true);
+    setResetError("");
+    try {
+      await api.resetUserPassword(resetFor.id, resetPw);
+      setSuccess(`Password for ${resetFor.name} was reset. Share the temporary password with them directly.`);
+      closeReset();
+    } catch (err) {
+      setResetError(err.message || "Couldn't reset that password.");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   async function handleFieldChange(userId, field, value) {
     setError("");
     setSavingId(userId);
@@ -205,6 +237,7 @@ function UsersPanel() {
               <th style={{ minWidth: 200 }}>Department</th>
               <th style={{ minWidth: 150 }}>Role</th>
               <th>Status</th>
+              <th>Password</th>
             </tr>
           </thead>
           <tbody>
@@ -267,12 +300,43 @@ function UsersPanel() {
                       {u.active ? "Active" : "Deactivated"}
                     </button>
                   </td>
+                  <td>
+                    <button className="btn btn-ghost btn-sm" disabled={rowBusy} onClick={() => setResetFor(u)}>
+                      Reset
+                    </button>
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
         </div>
+      )}
+
+      {resetFor && (
+        <Modal title={`Reset password for ${resetFor.name}`} onClose={closeReset}>
+          {resetError && <div className="error-banner">{resetError}</div>}
+          <div className="field">
+            <label htmlFor="resetpw">Temporary password</label>
+            <input
+              id="resetpw"
+              className="input"
+              value={resetPw}
+              minLength={8}
+              autoComplete="off"
+              onChange={(e) => setResetPw(e.target.value)}
+            />
+            <span className="hint">At least 8 characters. Share it with them directly, then ask them to change it in Settings.</span>
+          </div>
+          <div className="modal-actions">
+            <button className="btn btn-ghost btn-sm" onClick={closeReset}>
+              Cancel
+            </button>
+            <button className="btn btn-primary btn-sm" disabled={resetBusy} onClick={handleReset}>
+              {resetBusy ? "Resetting…" : "Reset password"}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

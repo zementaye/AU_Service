@@ -2,9 +2,16 @@ const fs = require("fs");
 const path = require("path");
 
 // Additive, idempotent migrations that must run even on a database that
-// already has the base schema (e.g. an existing Render deployment). Each
+// already has the base schema (e.g. a database created before a column was added). Each
 // statement is safe to run repeatedly.
 const IDEMPOTENT_MIGRATIONS = [
+  // Counters for login / password rate limits, shared by every server instance
+  // (see rateLimitStore.js).
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+     key      TEXT PRIMARY KEY,
+     hits     INTEGER NOT NULL,
+     reset_at TIMESTAMPTZ NOT NULL
+   )`,
   "ALTER TABLE departments ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true",
   "ALTER TABLE requests ADD COLUMN IF NOT EXISTS attachment_name TEXT",
   "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_hash TEXT",
@@ -29,9 +36,23 @@ const IDEMPOTENT_MIGRATIONS = [
   ON CONFLICT (id) DO NOTHING`,
 ];
 
+// Nice-to-have constraints that could fail on messy existing data. A failure
+// here is logged, never fatal — the app must still boot.
+const BEST_EFFORT_MIGRATIONS = [
+  // Login matches email case-insensitively, so uniqueness must too.
+  "CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_idx ON users (lower(email))",
+];
+
 async function runIdempotentMigrations(pool) {
   for (const sql of IDEMPOTENT_MIGRATIONS) {
     await pool.query(sql);
+  }
+  for (const sql of BEST_EFFORT_MIGRATIONS) {
+    try {
+      await pool.query(sql);
+    } catch (e) {
+      console.warn(`Skipped optional migration (${e.message}): ${sql}`);
+    }
   }
 }
 
