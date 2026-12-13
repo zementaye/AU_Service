@@ -562,3 +562,9 @@ reassign, server-side "Needs my action", token invalidation on password change.
 The Vercel zip had been built from the old nested copy and lacked the dark mode
 and accessibility pass (722c72f). Merged the two three-way and removed the
 duplicate `AU_Service-main/` folder. Work from this repo, not older zips.
+
+## Session: sharpen login emblem
+
+`frontend/public/au-emblem.png` looked blurry: it had been upscaled from a
+68x60 original. Re-processed the edges and saved at 720x636. Fine detail is
+still limited; replace with an official high-resolution file when available.
